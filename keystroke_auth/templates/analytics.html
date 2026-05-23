@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Keystroke Auth — Analytics</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;700&display=swap" rel="stylesheet" />
+<style>
+  /* ── TOKENS ─────────────────────────────────────────────── */
+  :root {
+    --bg:       #080c14;
+    --surface:  #0e1422;
+    --card:     #121929;
+    --border:   #1a2540;
+    --a1:       #00e5ff;  /* cyan  – Mode 1  */
+    --a2:       #a78bfa;  /* violet – Mode 2 */
+    --a3:       #34d399;  /* emerald – Mode 3 */
+    --a4:       #fbbf24;  /* amber  */
+    --a5:       #f87171;  /* red    */
+    --text:     #e2e8f0;
+    --muted:    #4a5a78;
+    --mono:     'Space Mono', monospace;
+    --sans:     'DM Sans', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+  }
+
+  /* ── HEADER ─────────────────────────────────────────────── */
+  header {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(8,12,20,.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 20px 48px;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 16px;
+  }
+  .header-left h1 {
+    font-family: var(--mono);
+    font-size: 20px; font-weight: 700;
+    background: linear-gradient(90deg, var(--a1), var(--a3));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    letter-spacing: -.02em;
+  }
+  .header-left p { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    font-family: var(--mono); font-size: 10px; font-weight: 700;
+    padding: 4px 10px; border-radius: 4px;
+    border: 1px solid; letter-spacing: .06em;
+  }
+  .badge-1 { color: var(--a1); border-color: #00e5ff44; background: #00e5ff0d; }
+  .badge-2 { color: var(--a2); border-color: #a78bfa44; background: #a78bfa0d; }
+  .badge-3 { color: var(--a3); border-color: #34d39944; background: #34d3990d; }
+
+  /* ── TABS ───────────────────────────────────────────────── */
+  .tabs {
+    display: flex; gap: 4px; padding: 24px 48px 0;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  .tab {
+    font-family: var(--mono); font-size: 11px; padding: 10px 18px;
+    background: transparent; border: 1px solid transparent;
+    color: var(--muted); cursor: pointer; border-radius: 8px 8px 0 0;
+    transition: all .2s; white-space: nowrap;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--a1); border-color: var(--a1)44; background: #00e5ff0d; }
+
+  /* ── LAYOUT ─────────────────────────────────────────────── */
+  .page { display: none; padding: 28px 48px 60px; max-width: 1400px; margin: 0 auto; }
+  .page.active { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+
+  /* ── CARD ───────────────────────────────────────────────── */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 24px;
+    position: relative; overflow: hidden;
+  }
+  .card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: var(--accent-line, linear-gradient(90deg, var(--a1), transparent));
+  }
+  .card-title {
+    font-family: var(--mono); font-size: 10px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .1em;
+    color: var(--muted); margin-bottom: 4px;
+  }
+  .card-sub { font-size: 11px; color: var(--muted); margin-bottom: 18px; }
+
+  /* column spans */
+  .col-3  { grid-column: span 3; }
+  .col-4  { grid-column: span 4; }
+  .col-6  { grid-column: span 6; }
+  .col-8  { grid-column: span 8; }
+  .col-12 { grid-column: span 12; }
+
+  @media (max-width: 900px) {
+    .col-3,.col-4,.col-6,.col-8,.col-12 { grid-column: span 12; }
+    header, .tabs, .page { padding-left: 16px; padding-right: 16px; }
+  }
+
+  /* ── KPI ────────────────────────────────────────────────── */
+  .kpi { text-align: center; padding: 12px 8px; }
+  .kpi-val {
+    font-family: var(--mono); font-size: 36px; font-weight: 700;
+    line-height: 1;
+  }
+  .kpi-label { font-size: 11px; color: var(--muted); margin-top: 6px; text-transform: uppercase; letter-spacing: .06em; }
+
+  /* ── CANVAS ─────────────────────────────────────────────── */
+  canvas { max-width: 100%; }
+
+  /* ── LOADING / ERROR ────────────────────────────────────── */
+  #loader {
+    position: fixed; inset: 0;
+    background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 16px; z-index: 9999;
+  }
+  .spinner {
+    width: 48px; height: 48px;
+    border: 3px solid var(--border);
+    border-top-color: var(--a1);
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loader p { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  /* ── TABLE ──────────────────────────────────────────────── */
+  .data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .data-table th {
+    font-family: var(--mono); font-size: 10px; text-transform: uppercase;
+    letter-spacing: .07em; color: var(--muted);
+    padding: 8px 12px; border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+  .data-table td {
+    padding: 8px 12px; border-bottom: 1px solid #1a254040;
+    font-family: var(--mono); font-size: 11px;
+  }
+  .data-table tr:hover td { background: #ffffff05; }
+
+  /* ── PILL ───────────────────────────────────────────────── */
+  .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 20px;
+    font-size: 10px; font-family: var(--mono); font-weight: 700;
+  }
+
+  /* ── HEATMAP ────────────────────────────────────────────── */
+  #cm-wrap { overflow-x: auto; }
+  .hm-grid { display: inline-grid; gap: 2px; }
+  .hm-cell {
+    width: 52px; height: 36px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 4px;
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    transition: transform .15s;
+  }
+  .hm-cell:hover { transform: scale(1.1); z-index: 10; }
+  .hm-label {
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 10px; color: var(--muted);
+    width: 52px; height: 36px;
+  }
+
+  /* ── STAGGER ANIMATION ──────────────────────────────────── */
+  .card { opacity: 0; transform: translateY(12px); transition: opacity .4s, transform .4s; }
+  .card.visible { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<!-- LOADER -->
+<div id="loader">
+  <div class="spinner"></div>
+  <p>Computing real model metrics…</p>
+</div>
+
+<!-- HEADER -->
+<header>
+  <div class="header-left">
+    <h1>Keystroke Dynamics — Analytics</h1>
+    <p>Live metrics computed from trained models</p>
+  </div>
+  <div class="badges">
+    <span class="badge badge-1">Mode 1 · Distinct</span>
+    <span class="badge badge-2">Mode 2 · External</span>
+    <!-- <span class="badge badge-3">Mode 3 · Dynamic</span> -->
+  </div>
+</header>
+
+<!-- TABS -->
+<nav class="tabs">
+  <button class="tab active" data-tab="overview">Overview</button>
+  <button class="tab" data-tab="mode1">Mode 1 — Per-User</button>
+  <button class="tab" data-tab="mode2">Mode 2 — External</button>
+  <!-- <button class="tab" data-tab="mode3">Mode 3 — Dynamic</button> -->
+  <button class="tab" data-tab="threshold">Threshold Tuning</button>
+</nav>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PAGE: OVERVIEW
+═══════════════════════════════════════════════════════════════ -->
+<div class="page active" id="tab-overview">
+
+  <!-- KPI cards -->
+  <div class="card col-4" style="--accent-line: linear-gradient(90deg,var(--a1),transparent)">
+    <div class="card-title">Mode 1 · CV Accuracy</div>
+    <div class="kpi"><div class="kpi-val" id="kpi-m1-acc" style="color:var(--a1)">—</div><div class="kpi-label">Binary RF · Free text</div></div>
+  </div>
+  <div class="card col-4" style="--accent-line: linear-gradient(90deg,var(--a2),transparent)">
+    <div class="card-title">Mode 2 · CV Accuracy</div>
+    <div class="kpi"><div class="kpi-val" id="kpi-m2-acc" style="color:var(--a2)">—</div><div class="kpi-label">Multi-class RF · External</div></div>
+  </div>
+  <!-- <div class="card col-4" style="--accent-line: linear-gradient(90deg,var(--a3),transparent)">
+    <div class="card-title">Mode 3 · CV Accuracy</div>
+    <div class="kpi"><div class="kpi-val" id="kpi-m3-acc" style="color:var(--a3)">—</div><div class="kpi-label">Multi-class RF · Dynamic</div></div>
+  </div> -->
+
+  <!-- Metric comparison bar chart -->
+  <div class="card col-8" style="--accent-line: linear-gradient(90deg,var(--a1),var(--a3))">
+    <div class="card-title">Performance Comparison — All Modes</div>
+    <div class="card-sub">Accuracy · Precision · Recall · F1 (5-fold CV mean)</div>
+    <canvas id="chart-compare" height="240"></canvas>
+  </div>
+
+  <!-- Mode summary table -->
+  <div class="card col-4">
+    <div class="card-title">Mode Summary</div>
+    <div class="card-sub">Weighted averages from CV</div>
+    <table class="data-table" id="tbl-summary">
+      <thead><tr><th>Mode</th><th>Acc</th><th>F1</th><th>CV±</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <!-- CV fold line chart -->
+  <div class="card col-12">
+    <div class="card-title">5-Fold Cross-Validation — Accuracy per Fold</div>
+    <div class="card-sub">Stratified KFold · all three modes</div>
+    <canvas id="chart-cv" height="180"></canvas>
+  </div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PAGE: MODE 1
+═══════════════════════════════════════════════════════════════ -->
+<div class="page" id="tab-mode1">
+
+  <div class="card col-12">
+    <div class="card-title">Per-User Metrics — Mode 1</div>
+    <div class="card-sub">Accuracy · Precision · Recall · F1 · EER per binary classifier</div>
+    <canvas id="chart-m1-users" height="220"></canvas>
+  </div>
+
+  <div class="card col-6">
+    <div class="card-title">Equal Error Rate per User</div>
+    <div class="card-sub">Lower EER → better biometric separation</div>
+    <canvas id="chart-m1-eer" height="260"></canvas>
+  </div>
+
+  <div class="card col-6">
+    <div class="card-title">Feature Importance — Mode 1 (37-dim)</div>
+    <div class="card-sub">Mean decrease impurity · top 12</div>
+    <canvas id="chart-m1-feat" height="260"></canvas>
+  </div>
+
+  <div class="card col-12">
+    <div class="card-title">Per-User Detail Table</div>
+    <div class="card-sub">All computed metrics per user</div>
+    <table class="data-table" id="tbl-m1-users">
+      <thead><tr><th>User</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1</th><th>EER</th><th>CV Mean</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PAGE: MODE 2
+═══════════════════════════════════════════════════════════════ -->
+<div class="page" id="tab-mode2">
+
+  <div class="card col-3" style="--accent-line:linear-gradient(90deg,var(--a2),transparent)">
+    <div class="card-title">CV Accuracy</div>
+    <div class="kpi"><div class="kpi-val" id="kpi2-acc" style="color:var(--a2)">—</div><div class="kpi-label">5-fold mean</div></div>
+  </div>
+  <div class="card col-3">
+    <div class="card-title">CV Precision</div>
+    <div class="kpi"><div class="kpi-val" id="kpi2-prec" style="color:var(--a4)">—</div><div class="kpi-label">weighted</div></div>
+  </div>
+  <div class="card col-3">
+    <div class="card-title">CV Recall</div>
+    <div class="kpi"><div class="kpi-val" id="kpi2-rec" style="color:var(--a3)">—</div><div class="kpi-label">weighted</div></div>
+  </div>
+  <div class="card col-3">
+    <div class="card-title">CV F1</div>
+    <div class="kpi"><div class="kpi-val" id="kpi2-f1" style="color:var(--a1)">—</div><div class="kpi-label">weighted</div></div>
+  </div>
+
+  <div class="card col-6">
+    <div class="card-title">Confusion Matrix — Mode 2</div>
+    <div class="card-sub">Full dataset predictions · violet = correct</div>
+    <div id="cm-wrap-2"></div>
+  </div>
+
+  <div class="card col-6">
+    <div class="card-title">Feature Importance — Mode 2 (31-dim CMU)</div>
+    <div class="card-sub">Top 12 features</div>
+    <canvas id="chart-m2-feat" height="280"></canvas>
+  </div>
+
+  <div class="card col-12">
+    <div class="card-title">Per-Class Report — Mode 2</div>
+    <table class="data-table" id="tbl-m2-class">
+      <thead><tr><th>User</th><th>Precision</th><th>Recall</th><th>F1</th><th>Support</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PAGE: MODE 3
+═══════════════════════════════════════════════════════════════ -->
+<div class="page" id="tab-mode3">
+
+  <div class="card col-3" style="--accent-line:linear-gradient(90deg,var(--a3),transparent)">
+    <div class="card-title">CV Accuracy</div>
+    <div class="kpi"><div class="kpi-val" id="kpi3-acc" style="color:var(--a3)">—</div><div class="kpi-label">5-fold mean</div></div>
+  </div>
+  <div class="card col-3">
+    <div class="card-title">CV Precision</div>
+    <div class="kpi"><div class="kpi-val" id="kpi3-prec" style="color:var(--a4)">—</div><div class="kpi-label">weighted</div></div>
+  </div>
+  <div class="card col-3">
+    <div class="card-title">CV Recall</div>
+    <div class="kpi"><div class="kpi-val" id="kpi3-rec" style="color:var(--a1)">—</div><div class="kpi-label">weighted</div></div>
+  </div>
+  <div class="card col-3">
+    <div class="card-title">Total Samples</div>
+    <div class="kpi"><div class="kpi-val" id="kpi3-samples" style="color:var(--a3)">—</div><div class="kpi-label">in live dataset</div></div>
+  </div>
+
+  <div class="card col-6">
+    <div class="card-title">Confusion Matrix — Mode 3</div>
+    <div class="card-sub">Live dataset predictions</div>
+    <div id="cm-wrap-3"></div>
+  </div>
+
+  <div class="card col-6">
+    <div class="card-title">Feature Importance — Mode 3 (31-dim CMU)</div>
+    <div class="card-sub">Top 12 features</div>
+    <canvas id="chart-m3-feat" height="280"></canvas>
+  </div>
+
+  <div class="card col-6">
+    <div class="card-title">Samples per User — Mode 3</div>
+    <div class="card-sub">Dataset size per identity</div>
+    <canvas id="chart-m3-samples" height="220"></canvas>
+  </div>
+
+  <div class="card col-6">
+    <div class="card-title">5-Fold CV — Mode 3 per Fold</div>
+    <div class="card-sub">Accuracy across folds</div>
+    <canvas id="chart-m3-cv" height="220"></canvas>
+  </div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PAGE: THRESHOLD TUNING
+═══════════════════════════════════════════════════════════════ -->
+<div class="page" id="tab-threshold">
+
+  <div class="card col-12">
+    <div class="card-title">FAR vs FRR — Threshold Sweep (Mode 1)</div>
+    <div class="card-sub">False Accept Rate & False Reject Rate computed across 40 – 100% decision threshold</div>
+    <canvas id="chart-threshold" height="240"></canvas>
+  </div>
+
+  <div class="card col-4">
+    <div class="card-title">FAR @ 70% threshold</div>
+    <div class="kpi"><div class="kpi-val" id="kpi-far" style="color:var(--a5)">—</div><div class="kpi-label">False Accept Rate</div></div>
+  </div>
+  <div class="card col-4">
+    <div class="card-title">FRR @ 70% threshold</div>
+    <div class="kpi"><div class="kpi-val" id="kpi-frr" style="color:var(--a1)">—</div><div class="kpi-label">False Reject Rate</div></div>
+  </div>
+  <div class="card col-4">
+    <div class="card-title">Recommended Default</div>
+    <div class="kpi"><div class="kpi-val" style="color:var(--a3)">70%</div><div class="kpi-label">Balanced FAR / FRR</div></div>
+  </div>
+
+  <div class="card col-12">
+    <div class="card-title">Threshold Guidance</div>
+    <table class="data-table">
+      <thead><tr><th>Range</th><th>Profile</th><th>FAR</th><th>FRR</th><th>Best For</th></tr></thead>
+      <tbody>
+        <tr><td>85 – 100%</td><td><span class="pill" style="background:#f8717122;color:var(--a5)">High Security</span></td><td>Very Low</td><td>High</td><td>Financial / access-critical systems</td></tr>
+        <tr><td>65 – 75%</td><td><span class="pill" style="background:#34d39922;color:var(--a3)">Balanced</span></td><td>Low</td><td>Low</td><td>General purpose (system default)</td></tr>
+        <tr><td>50 – 65%</td><td><span class="pill" style="background:#00e5ff22;color:var(--a1)">High Usability</span></td><td>Moderate</td><td>Very Low</td><td>Low-risk / convenience-first</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     JAVASCRIPT
+═══════════════════════════════════════════════════════════════ -->
+<script>
+/* ── Globals ─────────────────────────────────────────────── */
+const C = {
+  a1:'#00e5ff', a2:'#a78bfa', a3:'#34d399',
+  a4:'#fbbf24', a5:'#f87171',
+  grid:'#1a2540', muted:'#4a5a78', text:'#e2e8f0'
+};
+
+Chart.defaults.color = C.muted;
+Chart.defaults.font.family = "'Space Mono', monospace";
+Chart.defaults.font.size   = 11;
+
+const chartDefaults = {
+  responsive: true,
+  plugins: { legend: { labels: { color: C.muted, boxWidth: 10, padding: 14 } } },
+  scales: {
+    x: { grid: { color: C.grid }, ticks: { color: C.muted } },
+    y: { grid: { color: C.grid }, ticks: { color: C.muted } },
+  }
+};
+
+/* ── Tab switching ───────────────────────────────────────── */
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    animateCards();
+  });
+});
+
+function animateCards() {
+  document.querySelectorAll('.page.active .card').forEach((c, i) => {
+    c.classList.remove('visible');
+    setTimeout(() => c.classList.add('visible'), i * 55);
+  });
+}
+
+/* ── Helpers ─────────────────────────────────────────────── */
+function pct(v) { return v !== undefined && v !== null ? v.toFixed(1) + '%' : '—'; }
+function mkPill(v, good = 90) {
+  const col = v >= good ? C.a3 : v >= 80 ? C.a4 : C.a5;
+  return `<span class="pill" style="background:${col}22;color:${col}">${pct(v)}</span>`;
+}
+
+/* ── Confusion matrix renderer ───────────────────────────── */
+function renderCM(containerId, cmData, users) {
+  const wrap = document.getElementById(containerId);
+  if (!cmData || !users) { wrap.innerHTML = '<p style="color:var(--muted);font-size:12px">No data</p>'; return; }
+
+  const n = users.length;
+  const grid = document.createElement('div');
+  grid.className = 'hm-grid';
+  grid.style.gridTemplateColumns = `36px repeat(${n}, 52px)`;
+
+  // header row
+  const corner = document.createElement('div');
+  corner.style.width = '36px';
+  grid.appendChild(corner);
+  users.forEach(u => {
+    const el = document.createElement('div');
+    el.className = 'hm-label';
+    el.style.fontSize = '9px';
+    el.textContent = u.length > 6 ? u.slice(0,6) : u;
+    grid.appendChild(el);
+  });
+
+  // build lookup
+  const lookup = {};
+  cmData.forEach(d => { lookup[d.actual + '|' + d.predicted] = d.value; });
+  const maxVal = Math.max(...cmData.map(d => d.value));
+
+  users.forEach(actual => {
+    const rowLabel = document.createElement('div');
+    rowLabel.className = 'hm-label';
+    rowLabel.style.cssText = 'width:36px;font-size:9px;justify-content:flex-end;padding-right:4px';
+    rowLabel.textContent = actual.length > 5 ? actual.slice(0,5) : actual;
+    grid.appendChild(rowLabel);
+
+    users.forEach(pred => {
+      const val = lookup[actual + '|' + pred] || 0;
+      const isDiag = actual === pred;
+      const intensity = maxVal > 0 ? val / maxVal : 0;
+      const cell = document.createElement('div');
+      cell.className = 'hm-cell';
+      cell.title = `${actual} → ${pred}: ${val}`;
+      cell.textContent = val;
+
+      if (isDiag) {
+        cell.style.background = `rgba(167,139,250,${0.15 + intensity * 0.75})`;
+        cell.style.color = intensity > 0.4 ? '#fff' : C.a2;
+      } else if (val > 0) {
+        cell.style.background = `rgba(248,113,113,${0.1 + intensity * 0.65})`;
+        cell.style.color = '#fca5a5';
+      } else {
+        cell.style.background = 'var(--surface)';
+        cell.style.color = C.muted;
+      }
+      grid.appendChild(cell);
+    });
+  });
+
+  wrap.innerHTML = '';
+  wrap.appendChild(grid);
+  wrap.insertAdjacentHTML('beforeend', '<p style="font-size:10px;color:var(--muted);margin-top:10px;font-family:var(--mono)">Violet diagonal = correct · Red = errors</p>');
+}
+
+/* ── Feature importance horizontal bar ───────────────────── */
+function makeFeatChart(canvasId, data, color) {
+  const labels = data.map(d => d.feature);
+  const vals   = data.map(d => d.importance);
+  new Chart(document.getElementById(canvasId), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{ label: 'Importance (%)', data: vals,
+        backgroundColor: vals.map((_, i) => color + Math.floor(180 - i * 8).toString(16).padStart(2,'0')),
+        borderRadius: 4, borderSkipped: false }]
+    },
+    options: {
+      ...chartDefaults, indexAxis: 'y',
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: C.grid }, ticks: { color: C.muted, callback: v => v + '%' } },
+        y: { grid: { color: 'transparent' }, ticks: { color: C.muted } },
+      }
+    }
+  });
+}
+
+/* ── MAIN — fetch & render ───────────────────────────────── */
+fetch('/api/analytics')
+  .then(r => r.json())
+  .then(data => {
+    document.getElementById('loader').style.display = 'none';
+    animateCards();
+
+    const m1 = data.mode1;
+    const m2 = data.mode2;
+    const m3 = data.mode3;
+
+    /* ── KPI banners ──────────────────────────────────────── */
+    if (!m1.error) document.getElementById('kpi-m1-acc').textContent = pct(m1.overall.accuracy);
+    if (!m2.error) document.getElementById('kpi-m2-acc').textContent = pct(m2.overall.accuracy);
+    if (!m3.error) document.getElementById('kpi-m3-acc').textContent = pct(m3.overall.accuracy);
+
+    /* ── Overview: comparison bar chart ──────────────────── */
+    const metrics = ['accuracy','precision','recall','f1'];
+    const metricLabels = ['Accuracy','Precision','Recall','F1'];
+    new Chart(document.getElementById('chart-compare'), {
+      type: 'bar',
+      data: {
+        labels: metricLabels,
+        datasets: [
+          { label: 'Mode 1', data: metrics.map(m => m1.overall?.[m] ?? 0), backgroundColor: C.a1 + 'bb', borderRadius: 5 },
+          { label: 'Mode 2', data: metrics.map(m => m2.overall?.[m] ?? 0), backgroundColor: C.a2 + 'bb', borderRadius: 5 },
+          { label: 'Mode 3', data: metrics.map(m => m3.overall?.[m] ?? 0), backgroundColor: C.a3 + 'bb', borderRadius: 5 },
+        ]
+      },
+      options: {
+        ...chartDefaults,
+        scales: {
+          x: { grid: { color: C.grid } },
+          y: { min: 0, max: 100, grid: { color: C.grid }, ticks: { callback: v => v + '%' } }
+        }
+      }
+    });
+
+    /* ── Overview: summary table ──────────────────────────── */
+    const tbody = document.querySelector('#tbl-summary tbody');
+    [['Mode 1', m1, C.a1], ['Mode 2', m2, C.a2], ['Mode 3', m3, C.a3]].forEach(([label, d, col]) => {
+      if (!d || d.error) return;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><span class="pill" style="color:${col};background:${col}22">${label}</span></td>
+        <td>${mkPill(d.overall.accuracy)}</td>
+        <td>${mkPill(d.overall.f1)}</td>
+        <td style="color:var(--muted)">${d.overall.cv_std !== undefined ? '±' + d.overall.cv_std.toFixed(1) + '%' : '—'}</td>`;
+      tbody.appendChild(tr);
+    });
+
+    /* ── Overview: CV fold chart ──────────────────────────── */
+    const allFolds = ['Fold 1','Fold 2','Fold 3','Fold 4','Fold 5'];
+    new Chart(document.getElementById('chart-cv'), {
+      type: 'line',
+      data: {
+        labels: allFolds,
+        datasets: [
+          { label: 'Mode 1', data: (m1.per_user ? [] : []),  // mode1 doesn't have cv_folds; skip gracefully
+            borderColor: C.a1, backgroundColor: C.a1+'22', tension: .3, pointRadius: 5, fill: true },
+          { label: 'Mode 2', data: m2.cv_folds?.map(f => f.accuracy) ?? [],
+            borderColor: C.a2, backgroundColor: C.a2+'22', tension: .3, pointRadius: 5, fill: true },
+          { label: 'Mode 3', data: m3.cv_folds?.map(f => f.accuracy) ?? [],
+            borderColor: C.a3, backgroundColor: C.a3+'22', tension: .3, pointRadius: 5, fill: true },
+        ]
+      },
+      options: {
+        ...chartDefaults,
+        scales: {
+          x: { grid: { color: C.grid } },
+          y: { min: 0, max: 100, grid: { color: C.grid }, ticks: { callback: v => v + '%' } }
+        }
+      }
+    });
+
+    /* ── Mode 1: per-user bar chart ──────────────────────── */
+    if (!m1.error && m1.per_user) {
+      const users = m1.per_user.map(u => u.user);
+      new Chart(document.getElementById('chart-m1-users'), {
+        type: 'bar',
+        data: {
+          labels: users,
+          datasets: [
+            { label: 'Accuracy',  data: m1.per_user.map(u => u.accuracy),  backgroundColor: C.a1 + 'aa', borderRadius: 4 },
+            { label: 'Precision', data: m1.per_user.map(u => u.precision), backgroundColor: C.a2 + 'aa', borderRadius: 4 },
+            { label: 'Recall',    data: m1.per_user.map(u => u.recall),    backgroundColor: C.a3 + 'aa', borderRadius: 4 },
+            { label: 'F1',        data: m1.per_user.map(u => u.f1),        backgroundColor: C.a4 + 'aa', borderRadius: 4 },
+          ]
+        },
+        options: { ...chartDefaults, scales: {
+          x: { grid: { color: C.grid } },
+          y: { min: 0, max: 100, grid: { color: C.grid }, ticks: { callback: v => v + '%' } }
+        }}
+      });
+
+      /* EER horizontal bar */
+      new Chart(document.getElementById('chart-m1-eer'), {
+        type: 'bar',
+        data: {
+          labels: users,
+          datasets: [{ label: 'EER (%)', data: m1.per_user.map(u => u.eer),
+            backgroundColor: m1.per_user.map(u => u.eer < 5 ? C.a3 + 'cc' : u.eer < 10 ? C.a4 + 'cc' : C.a5 + 'cc'),
+            borderRadius: 4 }]
+        },
+        options: { ...chartDefaults, indexAxis: 'y',
+          plugins: { legend: { display: false } },
+          scales: {
+            x: {
+              min: 0,
+              max: Math.min(50, Math.ceil(Math.max(...m1.per_user.map(u => u.eer)) * 1.3) || 20),
+              grid: { color: C.grid },
+              ticks: { callback: v => v + '%' }
+            },
+            y: { grid: { color: 'transparent' } }
+          }
+        }
+      });
+
+      /* Feature importance */
+      if (m1.feature_importance) makeFeatChart('chart-m1-feat', m1.feature_importance, C.a1);
+
+      /* Table */
+      const tb1 = document.querySelector('#tbl-m1-users tbody');
+      m1.per_user.forEach(u => {
+        tb1.insertAdjacentHTML('beforeend', `
+          <tr>
+            <td style="color:var(--a1)">${u.user}</td>
+            <td>${mkPill(u.accuracy)}</td>
+            <td>${mkPill(u.precision)}</td>
+            <td>${mkPill(u.recall)}</td>
+            <td>${mkPill(u.f1)}</td>
+            <td style="color:${u.eer < 5 ? 'var(--a3)' : u.eer < 10 ? 'var(--a4)' : 'var(--a5)'}">${u.eer?.toFixed(2)}%</td>
+            <td>${mkPill(u.cv_mean)}</td>
+          </tr>`);
+      });
+    }
+
+    /* ── Mode 2 ──────────────────────────────────────────── */
+    if (!m2.error) {
+      document.getElementById('kpi2-acc').textContent  = pct(m2.overall.accuracy);
+      document.getElementById('kpi2-prec').textContent = pct(m2.overall.precision);
+      document.getElementById('kpi2-rec').textContent  = pct(m2.overall.recall);
+      document.getElementById('kpi2-f1').textContent   = pct(m2.overall.f1);
+      renderCM('cm-wrap-2', m2.confusion_matrix, m2.users);
+      if (m2.feature_importance) makeFeatChart('chart-m2-feat', m2.feature_importance, C.a2);
+      const tb2 = document.querySelector('#tbl-m2-class tbody');
+      (m2.per_class || []).forEach(u => {
+        tb2.insertAdjacentHTML('beforeend', `
+          <tr>
+            <td style="color:var(--a2)">${u.user}</td>
+            <td>${mkPill(u.precision)}</td>
+            <td>${mkPill(u.recall)}</td>
+            <td>${mkPill(u.f1)}</td>
+            <td style="color:var(--muted)">${u.support}</td>
+          </tr>`);
+      });
+    }
+
+    /* ── Mode 3 ──────────────────────────────────────────── */
+    if (!m3.error) {
+      document.getElementById('kpi3-acc').textContent     = pct(m3.overall.accuracy);
+      document.getElementById('kpi3-prec').textContent    = pct(m3.overall.precision);
+      document.getElementById('kpi3-rec').textContent     = pct(m3.overall.recall);
+      document.getElementById('kpi3-samples').textContent = m3.total_samples ?? '—';
+      renderCM('cm-wrap-3', m3.confusion_matrix, m3.users);
+      if (m3.feature_importance) makeFeatChart('chart-m3-feat', m3.feature_importance, C.a3);
+
+      /* Samples per user */
+      if (m3.samples_per_user) {
+        const spUsers = Object.keys(m3.samples_per_user);
+        const spVals  = spUsers.map(u => m3.samples_per_user[u]);
+        new Chart(document.getElementById('chart-m3-samples'), {
+          type: 'bar',
+          data: {
+            labels: spUsers,
+            datasets: [{ label: 'Samples', data: spVals,
+              backgroundColor: C.a3 + 'bb', borderRadius: 5 }]
+          },
+          options: { ...chartDefaults, plugins: { legend: { display: false } },
+            scales: { x: { grid: { color: C.grid } }, y: { grid: { color: C.grid } } }
+          }
+        });
+      }
+
+      /* CV folds */
+      if (m3.cv_folds) {
+        new Chart(document.getElementById('chart-m3-cv'), {
+          type: 'line',
+          data: {
+            labels: m3.cv_folds.map(f => f.fold),
+            datasets: [
+              { label: 'Accuracy',  data: m3.cv_folds.map(f => f.accuracy),  borderColor: C.a3, tension: .3, pointRadius: 5 },
+              { label: 'Precision', data: m3.cv_folds.map(f => f.precision), borderColor: C.a4, tension: .3, pointRadius: 5 },
+              { label: 'Recall',    data: m3.cv_folds.map(f => f.recall),    borderColor: C.a1, tension: .3, pointRadius: 5 },
+            ]
+          },
+          options: { ...chartDefaults, scales: {
+            x: { grid: { color: C.grid } },
+            y: { min: 0, max: 100, grid: { color: C.grid }, ticks: { callback: v => v + '%' } }
+          }}
+        });
+      }
+    }
+
+    /* ── Threshold sweep ─────────────────────────────────── */
+    if (!m1.error && m1.threshold_sweep) {
+      const ts = m1.threshold_sweep;
+      new Chart(document.getElementById('chart-threshold'), {
+        type: 'line',
+        data: {
+          labels: ts.map(d => d.threshold + '%'),
+          datasets: [
+            { label: 'FAR (False Accept Rate)', data: ts.map(d => d.FAR),
+              borderColor: C.a5, backgroundColor: C.a5 + '22', tension: .4, pointRadius: 3, fill: true },
+            { label: 'FRR (False Reject Rate)', data: ts.map(d => d.FRR),
+              borderColor: C.a1, backgroundColor: C.a1 + '22', tension: .4, pointRadius: 3, fill: true },
+          ]
+        },
+        options: { ...chartDefaults, scales: {
+          x: { grid: { color: C.grid } },
+          y: { grid: { color: C.grid }, ticks: { callback: v => v + '%' } }
+        }}
+      });
+
+      const at70 = ts.find(d => d.threshold === 70);
+      if (at70) {
+        document.getElementById('kpi-far').textContent = at70.FAR + '%';
+        document.getElementById('kpi-frr').textContent = at70.FRR + '%';
+      }
+    }
+
+  })
+  .catch(err => {
+    document.getElementById('loader').innerHTML =
+      `<p style="color:var(--a5);font-family:var(--mono);font-size:13px">Failed to load metrics: ${err.message}</p>`;
+  });
+</script>
+</body>
+</html>

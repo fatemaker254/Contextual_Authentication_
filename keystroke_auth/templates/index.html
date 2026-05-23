@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KeyStroke Auth</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Syne:wght@400;700;800&display=swap" rel="stylesheet" />
+</head>
+<body>
+
+  <!-- SCANLINE OVERLAY -->
+  <div class="scanlines"></div>
+  <div class="noise"></div>
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">
+      <span class="logo-bracket">[</span>
+      KEY<span class="logo-accent">STROKE</span>
+      <span class="logo-bracket">]</span>
+    </div>
+    <p class="tagline">Behavioural Biometric Authentication System</p>
+    <a href="/analytics" class="btn-analytics">
+        <span>◈</span> ANALYTICS
+    </a>
+  </header>
+
+  <main>
+
+    <!-- ══════════════════════════════ STEP 1 — MODE SELECTION -->
+    <section id="step-mode" class="step active">
+      <div class="step-label">01 / SELECT MODE</div>
+      <h2>Authentication<br/>Protocol</h2>
+
+      <div class="mode-grid">
+        <button class="mode-card" data-mode="1">
+          <span class="mode-icon">◈</span>
+          <span class="mode-name">Individual</span>
+          <span class="mode-desc">Per-user model · any sentence · statistical features</span>
+          <span class="mode-badge">MODE 1</span>
+        </button>
+        <button class="mode-card" data-mode="2">
+          <span class="mode-icon">◉</span>
+          <span class="mode-name">Combined</span>
+          <span class="mode-desc">Multi-user classifier · 31-feature vector · basic</span>
+          <span class="mode-badge">MODE 2</span>
+        </button>
+        <button class="mode-card" data-mode="3">
+          <span class="mode-icon">◎</span>
+          <span class="mode-name">Dynamic</span>
+          <span class="mode-desc">Combined model · live dataset update on success</span>
+          <span class="mode-badge">MODE 3</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ══════════════════════════════ STEP 2 — CONFIG -->
+    <section id="step-config" class="step">
+      <div class="step-label">02 / CONFIGURE</div>
+      <h2 id="config-title">Configure</h2>
+
+      <div class="form-group">
+        <label for="username-input">USERNAME</label>
+        <div class="input-wrap" id="user-input-wrap">
+          <!-- For mode 1: text input; for modes 2&3: select -->
+          <input type="text" id="username-input" placeholder="enter username" autocomplete="off" />
+          <select id="username-select" style="display:none">
+            <option value="">— select user —</option>
+          </select>
+          <span class="input-cursor">_</span>
+        </div>
+        <div id="user-error" class="field-error"></div>
+      </div>
+
+      <div class="form-group">
+        <label>THRESHOLD <span id="thresh-val">70</span>%</label>
+        <div class="slider-wrap">
+          <input type="range" id="threshold-slider" min="0" max="100" value="70" />
+          <div class="slider-track-fill" id="slider-fill"></div>
+        </div>
+        <div class="thresh-hint">
+          <span>Permissive</span><span>Strict</span>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn-ghost" id="btn-back-config">← BACK</button>
+        <button class="btn-primary" id="btn-proceed">PROCEED →</button>
+      </div>
+    </section>
+
+    <!-- ══════════════════════════════ STEP 3 — TYPING -->
+    <section id="step-type" class="step">
+      <div class="step-label">03 / TYPE</div>
+      <h2>Typing Analysis</h2>
+
+      <div class="user-badge">
+        <span class="ub-label">USER</span>
+        <span class="ub-name" id="display-user">—</span>
+        <span class="ub-sep">|</span>
+        <span class="ub-label">THRESHOLD</span>
+        <span class="ub-name" id="display-thresh">—</span>
+      </div>
+
+      <div class="typing-area-wrap">
+        <div class="typing-header">
+          <span id="typing-instruction">Type any sentence and press ENTER</span>
+          <span id="keystroke-count">0 keystrokes</span>
+        </div>
+        <div class="typing-field" id="typing-field" tabindex="0">
+          <span id="typed-text"></span><span class="caret"></span>
+        </div>
+        <div class="typing-hint" id="typing-hint">Click above to start typing</div>
+      </div>
+
+      <!-- Live waveform -->
+      <canvas id="wave-canvas" width="600" height="60"></canvas>
+
+      <div class="btn-row">
+        <button class="btn-ghost" id="btn-back-type">← BACK</button>
+        <button class="btn-primary" id="btn-analyze" disabled>ANALYZE →</button>
+      </div>
+    </section>
+
+    <!-- ══════════════════════════════ STEP 4 — RESULT -->
+    <section id="step-result" class="step">
+      <div class="step-label">04 / RESULT</div>
+
+      <div id="result-card" class="result-card">
+        <div class="result-icon" id="result-icon">?</div>
+        <div class="result-status" id="result-status">—</div>
+
+        <div class="result-score-wrap">
+          <svg class="score-ring" viewBox="0 0 120 120">
+            <circle class="ring-bg" cx="60" cy="60" r="52" />
+            <circle class="ring-fill" id="ring-fill" cx="60" cy="60" r="52"
+                    stroke-dasharray="326.73" stroke-dashoffset="326.73" />
+          </svg>
+          <div class="score-center">
+            <span class="score-number" id="score-number">0</span>
+            <span class="score-pct">%</span>
+          </div>
+        </div>
+
+        <div class="result-details" id="result-details"></div>
+      </div>
+
+      <button class="btn-primary" id="btn-restart">↩ TRY AGAIN</button>
+    </section>
+
+    <!-- LOADING OVERLAY -->
+    <div id="loading-overlay" class="loading-overlay hidden">
+      <div class="loading-spinner"></div>
+      <p class="loading-text" id="loading-text">Analysing…</p>
+    </div>
+
+  </main>
+
+  <!-- PROGRESS BAR -->
+  <div class="progress-bar">
+    <div class="progress-fill" id="progress-fill"></div>
+  </div>
+
+  <script src="/static/js/main.js"></script>
+</body>
+</html>
